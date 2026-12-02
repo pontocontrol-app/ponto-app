@@ -266,6 +266,18 @@ function render(){
 }
 
 const screens = {
+  cloudCode(){
+    const code = fmtCode(state.newCloudCode || (db.cloud && db.cloud.code) || '');
+    return `
+    <div class="screen">
+      <div class="brand"><div class="brand-mark">${ic.lock}</div><div class="logo">CÓDIGO DA EMPRESA</div><div class="sub">GUARDE EM LUGAR SEGURO</div></div>
+      <div class="card" style="text-align:center; margin-top:18px;"><div class="row-title" style="font-size:20px; letter-spacing:1px; word-break:break-all;">${code}</div></div>
+      <div class="hint" style="text-align:left;">É com este código que você recupera tudo se trocar de aparelho. Tire um print ou copie e mande para o seu WhatsApp. Ele também fica em Configurações → Backup na nuvem.<br><br>Depois, toque na engrenagem para cadastrar os funcionários.</div>
+      <button class="btn secondary" style="margin-bottom:10px;" onclick="copyCloudCode()">COPIAR CÓDIGO</button>
+      <button class="btn" onclick="go('home',{newCloudCode:null})">JÁ ANOTEI, CONTINUAR</button>
+    </div>`;
+  },
+
   setup(){
     return `
     <div class="screen">
@@ -274,7 +286,7 @@ const screens = {
       <div class="field"><label>Nome da empresa</label><input id="stName" placeholder="Ex: Auto Center Silva"/></div>
       <div class="field"><label>CNPJ (opcional)</label><input id="stCnpj" inputmode="numeric" placeholder="00.000.000/0000-00"/></div>
       <div class="field"><label>Senha do administrador (4 números)</label><input id="stPass" maxlength="4" inputmode="numeric" placeholder="Ex: 4821"/></div>
-      <button class="btn" onclick="finishSetup()">COMEÇAR A USAR</button>
+      <button class="btn" id="stStart" onclick="finishSetup()">COMEÇAR A USAR</button>
       <button class="btn secondary" style="margin-top:10px;" onclick="startDemo()">Ver demonstração com dados de exemplo</button>
       <label class="filebtn" style="width:100%; justify-content:center; box-sizing:border-box; margin-top:10px;">${ic.upload} Já tenho backup — restaurar<input type="file" accept="application/json" onchange="importBackupFile(event)"/></label>
       <div class="hint" style="margin:16px 0 6px;">Já usa o app em outro aparelho? Digite o código da empresa:</div>
@@ -1055,13 +1067,15 @@ async function cloudSync(){
   finally{ syncBusy = false; if(syncAgain){ syncAgain = false; scheduleSync(); } }
 }
 async function enableCloud(){
+  if(enablingCloud) return; enablingCloud = true;
   try{
     const code = await rpc('create_company', { p_name: db.company.name });
     db.cloud = { code, sigs:{}, lastSync:0 };
     await idbSave(db);
-    alert('Backup na nuvem ativado!\n\nCódigo da empresa:\n'+fmtCode(code)+'\n\nAnote em lugar seguro. É com ele que você recupera tudo se trocar de aparelho.');
-    scheduleSync(); render();
+    state.newCloudCode = code;
+    scheduleSync(); go('cloudCode');
   }catch(e){ alert('Não foi possível ativar agora. Verifique a internet e tente de novo.'); }
+  finally{ enablingCloud = false; }
 }
 function copyCloudCode(){ if(navigator.clipboard) navigator.clipboard.writeText(fmtCode(db.cloud.code)).then(()=>alert('Código copiado.')); }
 async function restoreFromCloud(){
@@ -1096,6 +1110,7 @@ async function restoreFromCloud(){
 }
 
 /* ---------------- CONFIGURAÇÃO INICIAL / DEMONSTRAÇÃO ---------------- */
+let setupBusy = false, enablingCloud = false;
 async function finishSetup(){
   const name = document.getElementById('stName').value.trim();
   const cnpj = document.getElementById('stCnpj').value.trim();
@@ -1103,6 +1118,8 @@ async function finishSetup(){
   if(!name){ alert('Informe o nome da empresa.'); return; }
   if(!/^\d{4}$/.test(pass)){ alert('A senha do administrador deve ter 4 números.'); return; }
   if(pass==='9999'){ alert('Escolha uma senha diferente de 9999.'); return; }
+  if(setupBusy) return; setupBusy = true;
+  const stBtn = document.getElementById('stStart'); if(stBtn){ stBtn.disabled = true; stBtn.textContent = 'CONFIGURANDO…'; }
   db = { company:{ name, cnpj, address:'', phone:'', logo:name.toUpperCase().slice(0,18), logoImage:null },
     adminPassword:pass, nextEmpId:1, nextRecId:1, employees:[], records:[], absences:[], nextAbsId:1 };
   persist();
@@ -1110,11 +1127,15 @@ async function finishSetup(){
     const code = await rpc('create_company', { p_name:name });
     db.cloud = { code, sigs:{}, lastSync:0 };
     await idbSave(db);
-    alert('Tudo pronto!\n\nCódigo da empresa (anote!):\n'+fmtCode(code)+'\n\nÉ com ele que você recupera tudo em um aparelho novo. Ele também fica em Configurações.\n\nAgora toque na engrenagem para cadastrar os funcionários.');
+    state.newCloudCode = code;
     scheduleSync();
+    setupBusy = false;
+    go('cloudCode');
+    return;
   }catch(e){
     alert('Tudo pronto! O backup na nuvem não pôde ser ativado agora; ative depois em Configurações.\n\nToque na engrenagem para cadastrar os funcionários.');
   }
+  setupBusy = false;
   go('home');
 }
 function startDemo(){
